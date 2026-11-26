@@ -13,8 +13,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app import create_app
-from bridge import FALLBACK
-from config import Config
+from config import PHRASES, Config
 from soniox_stt import Event
 
 SECRET = "s3cret"
@@ -124,7 +123,7 @@ def make(script=(), replies=None, **settings):
         return stts[-1]
 
     cfg = Config(*KEYS, public_hostname="h.example", stream_secret=SECRET, greeting="Hi there.",
-                 **settings)
+                 timezone="Asia/Kolkata", **settings)
     return create_app(cfg, tts=tts, llm=llm, stt_factory=stt_factory), tts, llm, stts
 
 
@@ -190,8 +189,9 @@ def test_greeting_reply_noise_and_barge_in():
 
     assert tts.texts == [["Hi there. "], [" We open", " at nine."]]  # the noise got no reply
     assert llm.prompts == ["What are your hours?"]
-    assert "Always reply in English." in llm.systems[0]
+    assert "Always reply in English, written in its usual script." in llm.systems[0]
     assert "Do not greet them again." in llm.systems[0]
+    assert "(IST)" in llm.systems[0]  # today's date and time, in TIMEZONE
 
 
 def test_a_reply_not_yet_heard_is_dropped_when_the_caller_carries_on():
@@ -249,7 +249,7 @@ def test_a_failed_reply_is_never_dead_air():
         assert recv_until(ws, "checkpoint")[-1]["name"] == "turn-3"
 
     assert llm.models == ["gemini-3.5-flash", "gemini-3.5-flash-lite"]  # then the fallback model
-    assert tts.texts[1] == [FALLBACK + " "]
+    assert tts.texts[1] == [PHRASES["en"]["fallback"] + " "]
 
 
 @pytest.mark.parametrize("path, settings, code", [

@@ -4,3 +4,4 @@ websockets>=17.4
 python-dotenv>=1.2.4
 google-genai>=3.6.1
 requests>=2.34
+tzdata>=2026.6
