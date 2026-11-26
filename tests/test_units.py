@@ -121,10 +121,18 @@ async def test_tts_feed_sends_whole_words_only():
     assert {m["stream_id"] for m in conn.sent} == {"s1"}
 
 
+def test_thinking_is_off_for_flash_and_minimal_for_lite():
+    from llm import LLM
+    llm = LLM(Config("k", "g"))  # thinking "off" by default
+    assert llm.thinking_for("gemini-3.5-flash").thinking_budget == 0
+    assert llm.thinking_for("gemini-3.5-flash-lite").thinking_level.value.lower() == "minimal"
+    assert LLM(Config("k", "g", llm_thinking="low")).thinking_for("gemini-3.5-flash").thinking_level.value.lower() == "low"
+
+
 def test_config_load_validates_the_environment(monkeypatch):
     for name in ("SONIOX_API_KEY", "GEMINI_API_KEY", "PUBLIC_HOSTNAME", "SONIOX_REGION",
                  "MAX_ENDPOINT_DELAY_MS", "STREAM_SECRET", "PORT", "HTTP_PORT", "AGENT_LANGUAGE",
-                 "GREETING"):
+                 "GREETING", "LLM_THINKING"):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(SystemExit, match="SONIOX_API_KEY"):
         config_module.load()
@@ -149,6 +157,11 @@ def test_config_load_validates_the_environment(monkeypatch):
     with pytest.raises(SystemExit, match="AGENT_LANGUAGE"):
         config_module.load()
     monkeypatch.setenv("AGENT_LANGUAGE", "en")
+    assert config_module.load().llm_thinking == "off"
+    monkeypatch.setenv("LLM_THINKING", "none")
+    with pytest.raises(SystemExit, match="LLM_THINKING"):
+        config_module.load()
+    monkeypatch.delenv("LLM_THINKING")
     monkeypatch.setenv("TIMEZONE", "Asia/Kolkata")
     assert config_module.load().timezone == "Asia/Kolkata"
     monkeypatch.setenv("TIMEZONE", "India/Somewhere")

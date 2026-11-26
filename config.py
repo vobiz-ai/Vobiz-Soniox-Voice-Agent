@@ -78,7 +78,7 @@ class Config:
     # Gemini writes the reply.
     llm_model: str = "gemini-3.5-flash"
     llm_fallback_model: str = "gemini-3.5-flash-lite"  # asked when the main model fails or stalls
-    llm_thinking: str = "minimal"  # reasoning effort; keep it minimal for voice
+    llm_thinking: str = "off"  # off (fastest for voice) | minimal | low | medium | high
     max_reply_tokens: int = 200
     # Soniox speaks the reply.
     tts_model: str = "tts-rt-v2"
@@ -146,6 +146,9 @@ def load() -> Config:
             ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError):
             raise SystemExit(f"TIMEZONE must be an IANA time zone such as Asia/Kolkata, got {timezone!r}.") from None
+    thinking = get("LLM_THINKING", d.llm_thinking).lower()
+    if thinking not in ("off", "minimal", "low", "medium", "high"):
+        raise SystemExit(f"LLM_THINKING must be off, minimal, low, medium or high, got {thinking!r}.")
     delay = num("MAX_ENDPOINT_DELAY_MS", d.max_endpoint_delay_ms)
     if not 500 <= delay <= 3000:
         raise SystemExit("MAX_ENDPOINT_DELAY_MS must be between 500 and 3000.")
@@ -165,7 +168,7 @@ def load() -> Config:
         max_endpoint_delay_ms=delay,
         llm_model=get("LLM_MODEL", d.llm_model),
         llm_fallback_model=get("LLM_FALLBACK_MODEL", d.llm_fallback_model),
-        llm_thinking=get("LLM_THINKING", d.llm_thinking).lower(),
+        llm_thinking=thinking,
         max_reply_tokens=num("MAX_REPLY_TOKENS", d.max_reply_tokens),
         tts_model=get("SONIOX_TTS_MODEL", d.tts_model),
         voice=get("SONIOX_VOICE", d.voice),
