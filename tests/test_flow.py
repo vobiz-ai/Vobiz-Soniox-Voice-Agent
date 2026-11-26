@@ -12,6 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+import bridge
 from app import create_app
 from config import PHRASES, Config
 from soniox_stt import Event
@@ -50,7 +51,7 @@ class FakeSTT:
 
 class FakeLLM:
     """Scripted Gemini: the reply is chosen by a phrase in the caller's words. A reply can also be
-    "hang" (never starts) or an exception."""
+    "hang" (never starts), ("stall", words) (sends its first words, then nothing) or an exception."""
 
     def __init__(self, replies):
         self.replies = replies
@@ -70,24 +71,39 @@ class FakeLLM:
             await asyncio.Event().wait()
         if isinstance(chunks, Exception):
             raise chunks
+        if isinstance(chunks, tuple) and chunks[0] == "stall":
+            for chunk in chunks[1]:
+                yield chunk
+            await asyncio.Event().wait()
         for chunk in chunks:
             yield chunk
 
 
 class FakeStream:
-    def __init__(self, texts):
-        self.sent, self.done = [], asyncio.Event()
+    """One Soniox TTS stream. Its audio comes when the text is finished; with live=True the first
+    words are also heard as soon as they arrive, as with the real streaming voice. Like the real
+    stream, one closed (cancelled) before finish() sends no more audio."""
+
+    def __init__(self, texts, live=False):
+        self.sent, self.done, self.fed = [], asyncio.Event(), asyncio.Event()
+        self.finished, self.live = False, live
         texts.append(self.sent)
 
     async def feed(self, text):
         self.sent.append(text)
+        self.fed.set()
 
     async def finish(self):
+        self.finished = True
         self.done.set()
 
     async def audio(self):
+        if self.live:
+            await self.fed.wait()
+            yield b"\x7f" * 400  # the first words, while the rest of the reply is still coming
         await self.done.wait()
-        yield b"\x7f" * 400  # 2 full frames + an 80-byte tail
+        if self.finished:
+            yield b"\x7f" * 400  # 2 full frames + an 80-byte tail
 
     async def close(self):
         self.done.set()
@@ -98,8 +114,8 @@ class FakeTTS:
 
     usable = True
 
-    def __init__(self):
-        self.texts = []  # the text sent on each stream, in order
+    def __init__(self, live=False):
+        self.texts, self.streams, self.live = [], [], live  # the text sent on each stream, in order
 
     def prime(self):
         pass
@@ -109,14 +125,15 @@ class FakeTTS:
 
     async def stream(self, call_id=None):
         assert call_id == "C1"
-        return FakeStream(self.texts)
+        self.streams.append(FakeStream(self.texts, self.live))
+        return self.streams[-1]
 
     async def close(self):
         pass
 
 
-def make(script=(), replies=None, **settings):
-    tts, llm, stts = FakeTTS(), FakeLLM(replies or {}), []
+def make(script=(), replies=None, live_tts=False, **settings):
+    tts, llm, stts = FakeTTS(live_tts), FakeLLM(replies or {}), []
 
     def stt_factory(cfg, call_id):
         stts.append(FakeSTT(script))
@@ -248,8 +265,45 @@ def test_a_failed_reply_is_never_dead_air():
         media(ws, QUIET, 2)
         assert recv_until(ws, "checkpoint")[-1]["name"] == "turn-3"
 
-    assert llm.models == ["gemini-3.5-flash", "gemini-3.5-flash-lite"]  # then the fallback model
+    assert llm.models == ["gemini-3.5-flash", "gemini-3.6-flash"]  # then the fallback model
     assert tts.texts[1] == [PHRASES["en"]["fallback"] + " "]
+
+
+def test_a_reply_that_stops_before_it_is_heard_becomes_a_request_to_repeat(monkeypatch):
+    monkeypatch.setattr(bridge, "NEXT_TEXT_TIMEOUT_S", 0.3)
+    script = [Event("final", "What is the capital of China?"), Event("end")]
+    app, tts, llm, _ = make(script, {"capital": ("stall", [" The capital of"])})
+    with TestClient(app) as client, client.websocket_connect(f"/media/{SECRET}") as ws:
+        greeted(ws)
+        media(ws, QUIET, 2)
+        wait_until(lambda: len(tts.texts) == 3)  # the stopped reply, then the fallback line
+        assert recv_until(ws, "checkpoint")[-1]["name"] == "turn-3"
+
+    assert tts.texts[1] == [" The capital of"]  # sent, then cancelled before any of it played
+    assert tts.texts[2] == [PHRASES["en"]["fallback"] + " "]
+    assert llm.models == ["gemini-3.5-flash"]  # a reply that has started is not asked again
+
+
+def test_a_reply_that_stops_after_its_first_words_ends_with_what_was_heard(monkeypatch):
+    monkeypatch.setattr(bridge, "NEXT_TEXT_TIMEOUT_S", 0.3)
+    script = ([Event("final", "What is the capital of China?"), Event("end")]
+              + [None] * 10
+              + [Event("final", "Thanks."), Event("end")])
+    app, tts, llm, _ = make(script, {"capital": ("stall", [" The capital of China is "]),
+                                     "Thanks": [" You're welcome."]}, live_tts=True)
+    with TestClient(app) as client, client.websocket_connect(f"/media/{SECRET}") as ws:
+        greeted(ws)
+        media(ws, QUIET, 2)
+        wait_until(lambda: len(tts.streams) == 2 and tts.streams[1].finished)  # ended, not dropped
+        assert recv_until(ws, "checkpoint")[-1]["name"] == "turn-2"  # the turn ends normally
+        played(ws, "turn-2")
+        media(ws, QUIET, 12)  # the caller carries on
+        assert recv_until(ws, "checkpoint")[-1]["name"] == "turn-3"
+
+    assert tts.texts[1] == [" The capital of China is "]
+    assert tts.texts[2] == [" You're welcome."]  # no "could you say that again?" in between
+    assert llm.models == ["gemini-3.5-flash", "gemini-3.5-flash"]
+    assert llm.context == [1, 3]  # the part the caller heard stays in the history
 
 
 @pytest.mark.parametrize("path, settings, code", [

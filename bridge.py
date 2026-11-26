@@ -43,6 +43,7 @@ from soniox_tts import TTSConnection, TTSStream, WarmTTS
 log = logging.getLogger("call")
 
 FIRST_TEXT_TIMEOUT_S = 2.5  # a healthy Gemini reply starts in ~1-1.5 s; a stalled one goes to the fallback
+NEXT_TEXT_TIMEOUT_S = 2.5  # once a reply has started, each further piece of text must arrive within this
 HISTORY_TURNS = 20  # messages of conversation sent with each request
 # A turn is a goodbye when it ends with a farewell word, optionally followed only by closing
 # words ("okay, bye", "bye, have a good day", "बाय, फिर मिलते हैं"): "how do you say goodbye in
@@ -267,7 +268,9 @@ class Call:
 
     async def _llm_stream(self, contents: list):
         """Gemini's reply, chunk by chunk. If the model fails (overloaded, rate-limited) or has not
-        started replying within FIRST_TEXT_TIMEOUT_S, the fallback model is asked once."""
+        started replying within FIRST_TEXT_TIMEOUT_S, the fallback model is asked once. A reply that
+        has started but then sends no text for NEXT_TEXT_TIMEOUT_S fails, and is not asked again:
+        part of it may already be playing."""
         models = (self.cfg.llm_model, self.cfg.llm_fallback_model or self.cfg.llm_model)
         for attempt, model_name in enumerate(models, 1):
             gen = self.llm.reply(contents, self._system(), model_name).__aiter__()
@@ -284,9 +287,17 @@ class Call:
                 log.warning("[%s] %s: %s; asking %s", self.call_id, model_name, why, models[1])
                 continue
             yield first
-            async for chunk in gen:
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(gen.__anext__(), NEXT_TEXT_TIMEOUT_S)
+                except StopAsyncIteration:
+                    return
+                except asyncio.TimeoutError:
+                    with suppress(Exception):
+                        await gen.aclose()
+                    raise RuntimeError(f"{model_name} stopped sending text for "
+                                       f"{NEXT_TEXT_TIMEOUT_S:g} s in the middle of a reply") from None
                 yield chunk
-            return
 
     async def _reply(self, turn: int, text: str, closing: bool) -> None:
         prompt = text
@@ -329,6 +340,11 @@ class Call:
                     await stream.close()
                 self.carry = ""
                 await self._say(self.cfg.goodbye if closing else self.cfg.fallback, closing=closing)
+            elif stream is not None:  # the caller is hearing part of it: let that part end cleanly
+                log.info("[%s] turn %d: ending the reply after the part already sent", self.call_id, turn)
+                with suppress(Exception):
+                    await stream.finish()
+                self.history += [user(text), model("".join(words).strip() + " ...")]
         finally:
             if self.reply_task is asyncio.current_task():
                 self.reply_task, self.reply_stream = None, None

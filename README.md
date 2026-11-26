@@ -9,7 +9,7 @@ goodbye ends the call.
 |---|---|
 | Telephony | Vobiz bidirectional `<Stream>`, 8 kHz mu-law |
 | Hearing | Soniox real-time speech-to-text, `stt-rt-v6`, with semantic end-of-turn detection |
-| Reply | Gemini `gemini-3.5-flash`, thinking off; `gemini-3.5-flash-lite` as fallback |
+| Reply | Gemini `gemini-3.5-flash`, thinking off; `gemini-3.6-flash` as fallback |
 | Voice | Soniox real-time text-to-speech, `tts-rt-v2`, voice `Priya` |
 | Audio | 8 kHz mu-law end to end: nothing is resampled or converted |
 | Languages | English and Hindi built in and tested on real calls; any language Soniox supports, set by `AGENT_LANGUAGE` |
@@ -109,8 +109,9 @@ sequenceDiagram
   to Hindi, keeps English as a second hearing hint for Hinglish, and ends the call on Hindi
   goodbyes ("बाय", "अलविदा").
 - **Instant greeting** from a Soniox TTS socket opened before the call arrives.
-- **Never dead air**: an overloaded Gemini model falls back to a second one, a dropped Soniox
-  socket is reopened, and a failed reply becomes a short "could you say that again?".
+- **Never dead air**: an overloaded Gemini model falls back to a second one, a reply that stops
+  part-way ends cleanly after the words already spoken, a dropped Soniox socket is reopened, and
+  a failed reply becomes a short "could you say that again?".
 - **Secure by default**: a secret in the media socket path, checked before the socket is
   accepted, and Vobiz webhook signatures (`X-Vobiz-Signature-V3`) verified on `/answer`.
 - **Per-turn latency, playback-gap and line-level logs** for tuning.
@@ -229,7 +230,7 @@ Outbound calls are billed and ring a real phone; call only numbers you may call.
 | `SONIOX_VOICE` | `Priya` | Soniox voice (every voice speaks every language) |
 | `MAX_ENDPOINT_DELAY_MS` | `1000` | Longest wait after the caller stops before the turn ends (500–3000) |
 | `LLM_MODEL` | `gemini-3.5-flash` | Gemini model |
-| `LLM_FALLBACK_MODEL` | `gemini-3.5-flash-lite` | Asked when the main model fails or stalls |
+| `LLM_FALLBACK_MODEL` | `gemini-3.6-flash` | Asked when the main model fails or stalls |
 | `LLM_THINKING` | `off` | Gemini thinking: `off` is fastest for voice; `minimal`, `low`, `medium`, `high` think more (flash-lite models use `minimal` when this is `off`) |
 | `MAX_REPLY_TOKENS` | `200` | Longest reply |
 | `BARGE_IN_MS` | `300` | Caller speech that interrupts the agent |
@@ -252,13 +253,14 @@ first.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                 # 40 tests, no network or keys
+python -m pytest                 # 43 tests, no network or keys
 ```
 
 The tests run whole calls against a fake Vobiz, a fake Soniox and a fake Gemini: greeting, a full
 turn, noise not interrupting, speech interrupting, a dropped reply to noise, a caller who carries
-on after a pause, goodbye and hang-up (English and Hindi), silence, a failed reply, signatures,
-the media socket and the settings.
+on after a pause, goodbye and hang-up (English and Hindi), silence, a failed reply, a reply that
+stops part-way (before and after the caller hears it), signatures, the media socket and the
+settings.
 
 **Simulated call, with the real services and no phone:**
 
@@ -313,6 +315,7 @@ tests/            Unit and whole-call tests with fakes
 | Caller says goodbye | The agent says a short goodbye and hangs up once it has played; talking over it keeps the call going. "How do you say goodbye in Hindi?" is a question, not a goodbye |
 | Silence | After `NO_INPUT_S` the agent asks "Are you still there?", then closes the call politely |
 | Gemini is overloaded or slow | If the main model has not started replying within 2.5 s, the fallback model is asked; if both fail, the agent asks the caller to repeat |
+| A reply stops part-way | If a reply sends no more text for 2.5 s after it has started, the agent stops waiting: the words already spoken end the turn, or, if nothing has played yet, it asks the caller to repeat. The stopped reply is not asked again |
 
 At the end of each call the log prints the number of turns, interruptions and dropped turns, and
 the line's noise floor, threshold and peak level, for tuning `BARGE_IN_MS`.
@@ -331,7 +334,7 @@ the line's noise floor, threshold and peak level, for tuning `BARGE_IN_MS`.
 | Agent gives the wrong time or date | Set `TIMEZONE`, for example `Asia/Kolkata` (containers run on UTC) |
 | Agent is silent; log shows `Soniox STT error 401` | Check `SONIOX_API_KEY`; a key from a regional project needs the matching `SONIOX_REGION` |
 | Log shows Soniox errors about limits or concurrency | Soniox's concurrency limits are reached; raise them in the Soniox console or lower `MAX_CALLS` |
-| Log shows `asking gemini-3.5-flash-lite` often | The main Gemini model is overloaded or rate-limited (429 on free keys); use a paid key or another `LLM_MODEL` |
+| Log shows `asking gemini-3.6-flash` often | The main Gemini model is overloaded or rate-limited (429 on free keys); use a paid key or another `LLM_MODEL` |
 | Agent cuts the caller off | Raise `MAX_ENDPOINT_DELAY_MS` |
 | Noise interrupts the agent | Raise `BARGE_IN_MS` |
 | Caller cannot interrupt | Lower `BARGE_IN_MS`; check the end-of-call level log |

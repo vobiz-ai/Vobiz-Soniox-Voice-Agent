@@ -77,7 +77,7 @@ class Config:
     max_endpoint_delay_ms: int = 1000  # longest wait after speech before the turn ends (500-3000)
     # Gemini writes the reply.
     llm_model: str = "gemini-3.5-flash"
-    llm_fallback_model: str = "gemini-3.5-flash-lite"  # asked when the main model fails or stalls
+    llm_fallback_model: str = "gemini-3.6-flash"  # asked when the main model fails or stalls
     llm_thinking: str = "off"  # off (fastest for voice) | minimal | low | medium | high
     max_reply_tokens: int = 200
     # Soniox speaks the reply.
