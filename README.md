@@ -354,7 +354,9 @@ the line's noise floor, threshold and peak level, for tuning `BARGE_IN_MS`.
   a paid key for real traffic.
 - The app stores no audio or transcripts. The log prints the caller's and the agent's words
   unless `LOG_TRANSCRIPTS=false`, and never prints phone numbers or keys.
-- Host the app near Vobiz media (Mumbai for Indian numbers): a tunnel adds a network hop.
+- Host the app close to your Soniox region (`SONIOX_REGION`) and your LLM: each reply makes more
+  round trips to them than to Vobiz. With the India region, that means Mumbai. A tunnel adds a
+  network hop.
 
 ---
 
