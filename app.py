@@ -13,7 +13,8 @@ import base64
 import hashlib
 import hmac
 import logging
-from contextlib import asynccontextmanager
+import sys
+from contextlib import asynccontextmanager, suppress
 from html import escape
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -132,6 +133,8 @@ def create_app(cfg: Config, tts: WarmTTS | None = None, llm: LLM | None = None,
 
 def _build() -> FastAPI:
     load_dotenv(ENV_FILE)
+    with suppress(AttributeError, ValueError):  # Hindi and other scripts in the log, on Windows too
+        sys.stderr.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for noisy in ("httpx", "httpx2", "google_genai", "websockets"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

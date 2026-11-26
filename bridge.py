@@ -30,6 +30,7 @@ import re
 import time
 from contextlib import suppress
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -43,19 +44,20 @@ log = logging.getLogger("call")
 
 FIRST_TEXT_TIMEOUT_S = 4.0  # a healthy Gemini reply starts in 1-2 s; a stuck one goes to the fallback
 HISTORY_TURNS = 20  # messages of conversation sent with each request
-FALLBACK = "Sorry, I didn't quite get that. Could you say it again?"
-TIME_LIMIT = "We've reached the time limit for this call. Thanks for calling, goodbye!"
-
-# A turn is a goodbye when it ends with "bye" or "goodbye", optionally followed only by closing
-# words ("okay, bye", "bye, have a good day"): "how do you say goodbye in Hindi?" is a question.
-FAREWELL_WORDS = {"bye", "goodbye"}
+# A turn is a goodbye when it ends with a farewell word, optionally followed only by closing
+# words ("okay, bye", "bye, have a good day", "बाय, फिर मिलते हैं"): "how do you say goodbye in
+# Hindi?" is a question. Soniox writes Hindi in Devanagari, and English words usually in Latin.
+FAREWELL_WORDS = {"bye", "goodbye", "alvida", "बाय", "गुडबाय", "अलविदा"}
 CLOSING_WORDS = {"then", "now", "for", "everyone", "all", "thanks", "thank", "you", "so", "much",
                  "a", "lot", "have", "good", "nice", "great", "day", "night", "evening", "take",
-                 "care", "see", "ya", "okay", "ok"}
+                 "care", "see", "ya", "okay", "ok", "bye",
+                 "ओके", "थैंक", "थैंक्स", "यू", "धन्यवाद", "शुक्रिया", "ठीक", "है", "जी", "चलो",
+                 "फिर", "मिलते", "हैं", "बाय", "ji", "dhanyavaad", "shukriya", "phir", "milte", "hain"}
+_WORD_SPLIT = re.compile(r"[\s,.!?;:।॥\"()…\-–—]+")
 
 
 def is_farewell(text: str) -> bool:
-    words = re.findall(r"[a-z']+", text.lower().replace("good bye", "goodbye"))
+    words = [w for w in _WORD_SPLIT.split(text.lower().replace("good bye", "goodbye")) if w]
     hits = [i for i, word in enumerate(words) if word in FAREWELL_WORDS]
     return bool(hits) and all(word in CLOSING_WORDS for word in words[hits[-1] + 1:])
 
@@ -248,10 +250,10 @@ class Call:
     # ---- writing (Gemini) ----------------------------------------------------------------
 
     def _system(self) -> str:
-        now = datetime.now().astimezone()
+        now = datetime.now(ZoneInfo(self.cfg.timezone)) if self.cfg.timezone else datetime.now().astimezone()
         return (
             f"{self.cfg.system_prompt}\n\n"
-            f"Always reply in {self.cfg.language_name}.\n"
+            f"Always reply in {self.cfg.language_name}, written in its usual script.\n"
             "This is a phone line with background noise. Ignore stray sounds and isolated words "
             "that do not fit the conversation. If you cannot make out what the caller said, ask "
             "them to repeat it.\n"
@@ -326,7 +328,7 @@ class Call:
                 if stream is not None:
                     await stream.close()
                 self.carry = ""
-                await self._say(self.cfg.goodbye if closing else FALLBACK, closing=closing)
+                await self._say(self.cfg.goodbye if closing else self.cfg.fallback, closing=closing)
         finally:
             if self.reply_task is asyncio.current_task():
                 self.reply_task, self.reply_stream = None, None
@@ -463,7 +465,7 @@ class Call:
             now = time.monotonic()
             if now - self.started > self.cfg.max_call_s:
                 log.info("[%s] call reached MAX_CALL_S=%d; closing", self.call_id, self.cfg.max_call_s)
-                await self._say(TIME_LIMIT, closing=True)
+                await self._say(self.cfg.time_limit, closing=True)
                 continue
             busy = self._playing() or self.reply_task is not None or self.vad.talking or self.heard
             if busy or now - self.last_activity < self.cfg.no_input_s:

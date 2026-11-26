@@ -12,7 +12,7 @@ goodbye ends the call.
 | Reply | Gemini `gemini-3.5-flash`, minimal thinking; `gemini-3.5-flash-lite` as fallback |
 | Voice | Soniox real-time text-to-speech, `tts-rt-v2`, voice `Priya` |
 | Audio | 8 kHz mu-law end to end: nothing is resampled or converted |
-| Languages | English by default; any language Soniox supports, set by `AGENT_LANGUAGE` |
+| Languages | English and Hindi built in and tested on real calls; any language Soniox supports, set by `AGENT_LANGUAGE` |
 | Stack | Python 3.11+, FastAPI, WebSockets |
 
 ---
@@ -105,6 +105,9 @@ sequenceDiagram
 - **Goodbye ends the call**: the agent says goodbye and hangs up once it has played.
 - **Silence handling**: after 8 s of silence the agent checks in once, then closes the call
   politely. Calls are capped at 15 minutes.
+- **Hindi built in**: `AGENT_LANGUAGE=hi` switches the greeting, check-in, fallback and goodbye
+  to Hindi, keeps English as a second hearing hint for Hinglish, and ends the call on Hindi
+  goodbyes ("बाय", "अलविदा").
 - **Instant greeting** from a Soniox TTS socket opened before the call arrives.
 - **Never dead air**: an overloaded Gemini model falls back to a second one, a dropped Soniox
   socket is reopened, and a failed reply becomes a short "could you say that again?".
@@ -153,6 +156,17 @@ python app.py
 ```
 
 `GET /health` shows the models and settings in use.
+
+**With Docker** instead (the image runs as a non-root user and never contains `.env`):
+
+```bash
+docker build -t vobiz-soniox-voice-agent .
+docker run --env-file .env -p 8080:8080 vobiz-soniox-voice-agent
+cloudflared tunnel --url http://127.0.0.1:8080
+```
+
+Containers run on UTC: set `TIMEZONE` (for example `Asia/Kolkata`) so the agent gives callers the
+right date and time.
 
 ---
 
@@ -207,7 +221,8 @@ Outbound calls are billed and ring a real phone; call only numbers you may call.
 | `GREETING` | Vobiz + Soniox greeting | First thing the caller hears |
 | `GOODBYE` | `Thanks for calling. Goodbye!` | Said when the agent closes the call |
 | `REPROMPT` | `Are you still there?` | Said once after `NO_INPUT_S` of silence |
-| `AGENT_LANGUAGE` | `en` | Language the agent hears, speaks and replies in (`hi`, `ta`, `es`, ...) |
+| `AGENT_LANGUAGE` | `en` | Language the agent hears, speaks and replies in (`hi`, `ta`, `es`, ...). `en` and `hi` have built-in phrases; for others, set `GREETING`, `GOODBYE` and `REPROMPT` |
+| `TIMEZONE` | the host's | Time zone for today's date and time, e.g. `Asia/Kolkata` |
 | `SONIOX_REGION` | `us` | `us`, `eu`, `jp` or `in`: where Soniox processes the audio |
 | `SONIOX_STT_MODEL` | `stt-rt-v6` | Soniox speech-to-text model |
 | `SONIOX_TTS_MODEL` | `tts-rt-v2` | Soniox text-to-speech model |
@@ -237,12 +252,13 @@ first.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                 # 33 tests, no network or keys
+python -m pytest                 # 40 tests, no network or keys
 ```
 
 The tests run whole calls against a fake Vobiz, a fake Soniox and a fake Gemini: greeting, a full
 turn, noise not interrupting, speech interrupting, a dropped reply to noise, a caller who carries
-on after a pause, goodbye and hang-up, silence, a failed reply, signatures and the media socket.
+on after a pause, goodbye and hang-up (English and Hindi), silence, a failed reply, signatures,
+the media socket and the settings.
 
 **Simulated call, with the real services and no phone:**
 
@@ -294,7 +310,7 @@ tests/            Unit and whole-call tests with fakes
 | Cough, tap, "hmm" | Too short to count as speech; the agent keeps talking |
 | A noise is heard as a word while the agent talks | That turn is dropped; real speech would already have interrupted the agent |
 | Caller pauses mid-sentence | Soniox waits for a complete thought (up to `MAX_ENDPOINT_DELAY_MS`). If the caller carries on before the reply is heard, the reply is dropped and both parts are answered together |
-| Caller says goodbye | The agent says a short goodbye and hangs up once it has played; talking over it keeps the call going |
+| Caller says goodbye | The agent says a short goodbye and hangs up once it has played; talking over it keeps the call going. "How do you say goodbye in Hindi?" is a question, not a goodbye |
 | Silence | After `NO_INPUT_S` the agent asks "Are you still there?", then closes the call politely |
 | Gemini is overloaded or slow | The fallback model is asked; if both fail, the agent asks the caller to repeat |
 
@@ -312,6 +328,7 @@ the line's noise floor, threshold and peak level, for tuning `BARGE_IN_MS`.
 | `/answer` refused: "the Vobiz signature did not match" | `VOBIZ_AUTH_TOKEN` must belong to the account that owns the number, and `PUBLIC_HOSTNAME` must match the host in the Answer URL |
 | WebSocket refused with 1008 | `STREAM_SECRET` changed after Vobiz fetched `/answer`; call again |
 | Startup exits naming a variable | Set it in `.env` |
+| Agent gives the wrong time or date | Set `TIMEZONE`, for example `Asia/Kolkata` (containers run on UTC) |
 | Agent is silent; log shows `Soniox STT error 401` | Check `SONIOX_API_KEY`; a key from a regional project needs the matching `SONIOX_REGION` |
 | Log shows Soniox errors about limits or concurrency | Soniox's concurrency limits are reached; raise them in the Soniox console or lower `MAX_CALLS` |
 | Log shows `asking gemini-3.5-flash-lite` often | The main Gemini model is overloaded or rate-limited (429 on free keys); use a paid key or another `LLM_MODEL` |

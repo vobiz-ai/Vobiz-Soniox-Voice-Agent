@@ -38,7 +38,8 @@ def session_config(cfg: Config, call_id: str | None = None) -> dict:
         "audio_format": "mulaw",
         "sample_rate": 8000,
         "num_channels": 1,
-        "language_hints": [cfg.language],
+        # Callers mix English into most languages (Hinglish), so English is always a second hint.
+        "language_hints": [cfg.language] + (["en"] if cfg.language != "en" else []),
         "enable_endpoint_detection": True,
         "max_endpoint_delay_ms": cfg.max_endpoint_delay_ms,
     }

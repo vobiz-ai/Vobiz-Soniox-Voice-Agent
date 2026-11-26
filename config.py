@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are the voice assistant on a Vobiz phone line, talking to a caller on a live call. "
@@ -28,6 +29,26 @@ LANGUAGE_NAMES = {
 
 SONIOX_REGIONS = {"us": "", "eu": ".eu", "jp": ".jp", "in": ".in"}
 
+# What the agent says without the model, per language. Other languages: set GREETING, GOODBYE
+# and REPROMPT (the fallback and time-limit lines then stay in English).
+PHRASES = {
+    "en": {
+        "greeting": "Hi! You're through to the Vobiz voice agent, powered by Soniox. How can I help?",
+        "goodbye": "Thanks for calling. Goodbye!",
+        "reprompt": "Are you still there?",
+        "fallback": "Sorry, I didn't quite get that. Could you say it again?",
+        "time_limit": "We've reached the time limit for this call. Thanks for calling, goodbye!",
+    },
+    "hi": {
+        "greeting": "नमस्ते! आप Vobiz के वॉइस एजेंट से बात कर रहे हैं, जो Soniox पर चलता है। "
+                    "मैं आपकी क्या मदद कर सकती हूँ?",
+        "goodbye": "कॉल करने के लिए धन्यवाद। अलविदा!",
+        "reprompt": "क्या आप अभी भी लाइन पर हैं?",
+        "fallback": "माफ़ कीजिए, मैं ठीक से समझ नहीं पाई। क्या आप दोबारा कह सकते हैं?",
+        "time_limit": "इस कॉल का समय पूरा हो गया है। कॉल करने के लिए धन्यवाद, अलविदा!",
+    },
+}
+
 
 def normalise_host(raw: str) -> str:
     """Accept `https://host/` but reject a path: it would be doubled into every URL we build."""
@@ -44,9 +65,11 @@ class Config:
     public_hostname: str = "localhost"
     # The agent
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
-    greeting: str = "Hi! You're through to the Vobiz voice agent, powered by Soniox. How can I help?"
-    goodbye: str = "Thanks for calling. Goodbye!"
-    reprompt: str = "Are you still there?"
+    greeting: str = PHRASES["en"]["greeting"]
+    goodbye: str = PHRASES["en"]["goodbye"]
+    reprompt: str = PHRASES["en"]["reprompt"]
+    fallback: str = PHRASES["en"]["fallback"]  # said when a reply fails before the caller hears it
+    time_limit: str = PHRASES["en"]["time_limit"]  # said when MAX_CALL_S is reached
     language: str = "en"  # Soniox language code: hearing hint, voice language and reply language
     # Soniox hears the caller and decides when they have finished.
     soniox_region: str = "us"  # us | eu | jp | in; eu, jp and in need region access from Soniox
@@ -64,6 +87,7 @@ class Config:
     barge_in_ms: int = 300  # caller speech that stops the agent mid-reply; a cough is shorter
     no_input_s: float = 8.0  # silence after the agent speaks before it checks in, then closes
     max_call_s: int = 900  # a call this long is closed politely
+    timezone: str = ""  # IANA name, e.g. Asia/Kolkata, for today's date and time; empty = the host's
     # Transport and security
     stream_secret: str = ""
     vobiz_auth_token: str = ""  # when set, Vobiz webhook signatures are verified
@@ -115,6 +139,13 @@ def load() -> Config:
     region = get("SONIOX_REGION", d.soniox_region).lower()
     if region not in SONIOX_REGIONS:
         raise SystemExit(f"SONIOX_REGION must be one of {', '.join(SONIOX_REGIONS)}, got {region!r}.")
+    phrases = PHRASES.get(language, PHRASES["en"])
+    timezone = get("TIMEZONE")
+    if timezone:
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise SystemExit(f"TIMEZONE must be an IANA time zone such as Asia/Kolkata, got {timezone!r}.") from None
     delay = num("MAX_ENDPOINT_DELAY_MS", d.max_endpoint_delay_ms)
     if not 500 <= delay <= 3000:
         raise SystemExit("MAX_ENDPOINT_DELAY_MS must be between 500 and 3000.")
@@ -123,9 +154,11 @@ def load() -> Config:
         gemini_api_key=get("GEMINI_API_KEY"),
         public_hostname=host,
         system_prompt=get("SYSTEM_PROMPT", d.system_prompt),
-        greeting=get("GREETING", d.greeting),
-        goodbye=get("GOODBYE", d.goodbye),
-        reprompt=get("REPROMPT", d.reprompt),
+        greeting=get("GREETING", phrases["greeting"]),
+        goodbye=get("GOODBYE", phrases["goodbye"]),
+        reprompt=get("REPROMPT", phrases["reprompt"]),
+        fallback=phrases["fallback"],
+        time_limit=phrases["time_limit"],
         language=language,
         soniox_region=region,
         stt_model=get("SONIOX_STT_MODEL", d.stt_model),
@@ -144,6 +177,7 @@ def load() -> Config:
         clear_ack_timeout_s=num("CLEAR_ACK_TIMEOUT_S", d.clear_ack_timeout_s, float),
         max_calls=num("MAX_CALLS", d.max_calls),
         log_transcripts=get("LOG_TRANSCRIPTS", "true").lower() not in ("false", "0", "no", "off"),
+        timezone=timezone,
         bind_host=get("BIND_HOST", d.bind_host),
         http_port=num("PORT" if get("PORT") else "HTTP_PORT", d.http_port),
     )

@@ -9,7 +9,7 @@ import config as config_module
 from app import valid_signature
 from audio import ULAW_TO_PCM, Reslicer, SpeechDetector, loudness
 from bridge import is_farewell
-from config import Config, normalise_host
+from config import PHRASES, Config, normalise_host
 from soniox_stt import Event, STTError, parse, session_config
 from soniox_tts import TTSStream
 
@@ -60,6 +60,9 @@ def test_normalise_host():
     ("Can you say goodbye in Hindi?", False), ("I said bye to my friend.", False),
     ("What is today's date?", False), ("Hello, hello. Continue, continue.", False),
     ("Byelaws are rules.", False),
+    ("ठीक है, धन्यवाद, बाय।", True), ("ओके बाय", True), ("अलविदा", True),
+    ("बाय, फिर मिलते हैं।", True), ("Okay thank you, bye-bye.", True),
+    ("बाय का मतलब क्या है?", False), ("मैंने दोस्त को बाय बोला।", False),
 ])
 def test_is_farewell(text, goodbye):
     assert is_farewell(text) is goodbye
@@ -93,7 +96,8 @@ def test_stt_session_config_streams_mulaw_with_semantic_endpointing():
     c = session_config(cfg, "call-" + "x" * 300)
     assert c["audio_format"] == "mulaw" and c["sample_rate"] == 8000 and c["num_channels"] == 1
     assert c["enable_endpoint_detection"] is True and c["max_endpoint_delay_ms"] == 800
-    assert c["language_hints"] == ["hi"] and c["model"] == "stt-rt-v6"
+    assert c["language_hints"] == ["hi", "en"] and c["model"] == "stt-rt-v6"
+    assert session_config(Config("k", "g"))["language_hints"] == ["en"]
     assert len(c["client_reference_id"]) == 256
     assert "api_key" not in c  # the key goes in the Authorization header
 
@@ -119,7 +123,8 @@ async def test_tts_feed_sends_whole_words_only():
 
 def test_config_load_validates_the_environment(monkeypatch):
     for name in ("SONIOX_API_KEY", "GEMINI_API_KEY", "PUBLIC_HOSTNAME", "SONIOX_REGION",
-                 "MAX_ENDPOINT_DELAY_MS", "STREAM_SECRET", "PORT", "HTTP_PORT"):
+                 "MAX_ENDPOINT_DELAY_MS", "STREAM_SECRET", "PORT", "HTTP_PORT", "AGENT_LANGUAGE",
+                 "GREETING"):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(SystemExit, match="SONIOX_API_KEY"):
         config_module.load()
@@ -135,6 +140,21 @@ def test_config_load_validates_the_environment(monkeypatch):
     with pytest.raises(SystemExit, match="SONIOX_REGION"):
         config_module.load()
     monkeypatch.setenv("SONIOX_REGION", "us")
+    monkeypatch.setenv("AGENT_LANGUAGE", "hi")
+    hindi = config_module.load()
+    assert hindi.greeting.startswith("नमस्ते") and hindi.fallback == PHRASES["hi"]["fallback"]
+    monkeypatch.setenv("GREETING", "Hello there.")
+    assert config_module.load().greeting == "Hello there."  # GREETING always wins
+    monkeypatch.setenv("AGENT_LANGUAGE", "en_US:en")
+    with pytest.raises(SystemExit, match="AGENT_LANGUAGE"):
+        config_module.load()
+    monkeypatch.setenv("AGENT_LANGUAGE", "en")
+    monkeypatch.setenv("TIMEZONE", "Asia/Kolkata")
+    assert config_module.load().timezone == "Asia/Kolkata"
+    monkeypatch.setenv("TIMEZONE", "India/Somewhere")
+    with pytest.raises(SystemExit, match="TIMEZONE"):
+        config_module.load()
+    monkeypatch.delenv("TIMEZONE")
     monkeypatch.setenv("MAX_ENDPOINT_DELAY_MS", "200")
     with pytest.raises(SystemExit, match="MAX_ENDPOINT_DELAY_MS"):
         config_module.load()
