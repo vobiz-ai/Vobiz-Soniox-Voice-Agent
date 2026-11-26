@@ -9,7 +9,7 @@ goodbye ends the call.
 |---|---|
 | Telephony | Vobiz bidirectional `<Stream>`, 8 kHz mu-law |
 | Hearing | Soniox real-time speech-to-text, `stt-rt-v6`, with semantic end-of-turn detection |
-| Reply | Gemini `gemini-3.5-flash`, minimal thinking; `gemini-3.5-flash-lite` as fallback |
+| Reply | Gemini `gemini-3.5-flash`, thinking off; `gemini-3.5-flash-lite` as fallback |
 | Voice | Soniox real-time text-to-speech, `tts-rt-v2`, voice `Priya` |
 | Audio | 8 kHz mu-law end to end: nothing is resampled or converted |
 | Languages | English and Hindi built in and tested on real calls; any language Soniox supports, set by `AGENT_LANGUAGE` |
@@ -230,7 +230,7 @@ Outbound calls are billed and ring a real phone; call only numbers you may call.
 | `MAX_ENDPOINT_DELAY_MS` | `1000` | Longest wait after the caller stops before the turn ends (500–3000) |
 | `LLM_MODEL` | `gemini-3.5-flash` | Gemini model |
 | `LLM_FALLBACK_MODEL` | `gemini-3.5-flash-lite` | Asked when the main model fails or stalls |
-| `LLM_THINKING` | `minimal` | Gemini thinking level |
+| `LLM_THINKING` | `off` | Gemini thinking: `off` is fastest for voice; `minimal`, `low`, `medium`, `high` think more (flash-lite models use `minimal` when this is `off`) |
 | `MAX_REPLY_TOKENS` | `200` | Longest reply |
 | `BARGE_IN_MS` | `300` | Caller speech that interrupts the agent |
 | `NO_INPUT_S` | `8` | Silence before the agent checks in, then closes |
@@ -312,7 +312,7 @@ tests/            Unit and whole-call tests with fakes
 | Caller pauses mid-sentence | Soniox waits for a complete thought (up to `MAX_ENDPOINT_DELAY_MS`). If the caller carries on before the reply is heard, the reply is dropped and both parts are answered together |
 | Caller says goodbye | The agent says a short goodbye and hangs up once it has played; talking over it keeps the call going. "How do you say goodbye in Hindi?" is a question, not a goodbye |
 | Silence | After `NO_INPUT_S` the agent asks "Are you still there?", then closes the call politely |
-| Gemini is overloaded or slow | The fallback model is asked; if both fail, the agent asks the caller to repeat |
+| Gemini is overloaded or slow | If the main model has not started replying within 2.5 s, the fallback model is asked; if both fail, the agent asks the caller to repeat |
 
 At the end of each call the log prints the number of turns, interruptions and dropped turns, and
 the line's noise floor, threshold and peak level, for tuning `BARGE_IN_MS`.

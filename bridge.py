@@ -42,7 +42,7 @@ from soniox_tts import TTSConnection, TTSStream, WarmTTS
 
 log = logging.getLogger("call")
 
-FIRST_TEXT_TIMEOUT_S = 4.0  # a healthy Gemini reply starts in 1-2 s; a stuck one goes to the fallback
+FIRST_TEXT_TIMEOUT_S = 2.5  # a healthy Gemini reply starts in ~1-1.5 s; a stalled one goes to the fallback
 HISTORY_TURNS = 20  # messages of conversation sent with each request
 # A turn is a goodbye when it ends with a farewell word, optionally followed only by closing
 # words ("okay, bye", "bye, have a good day", "बाय, फिर मिलते हैं"): "how do you say goodbye in
