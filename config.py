@@ -1,0 +1,149 @@
+"""Everything read from the environment lives here, so tests can build a Config directly."""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are the voice assistant on a Vobiz phone line, talking to a caller on a live call. "
+    "Vobiz carries the call, Soniox hears the caller and speaks your words, and you write the "
+    "replies. Be warm, brief and natural: one or two short spoken sentences per reply, one "
+    "question at a time. Never use markdown, lists, emojis or stage directions. Say numbers, "
+    "dates, times and amounts the way a person says them. Repeat back names, numbers and dates "
+    "to confirm them. This is a demo line: you have no information about any business's hours, "
+    "prices, policies, orders or accounts. If the caller asks for such details, say you don't "
+    "have that information on this line and offer to help with something else. Never invent "
+    "facts."
+)
+
+# Language names for the prompt, keyed by the codes Soniox uses.
+LANGUAGE_NAMES = {
+    "en": "English", "hi": "Hindi", "ta": "Tamil", "te": "Telugu", "kn": "Kannada",
+    "ml": "Malayalam", "mr": "Marathi", "bn": "Bengali", "gu": "Gujarati", "pa": "Punjabi",
+    "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese", "it": "Italian",
+    "nl": "Dutch", "ar": "Arabic", "ja": "Japanese", "zh": "Chinese", "sl": "Slovenian",
+}
+
+SONIOX_REGIONS = {"us": "", "eu": ".eu", "jp": ".jp", "in": ".in"}
+
+
+def normalise_host(raw: str) -> str:
+    """Accept `https://host/` but reject a path: it would be doubled into every URL we build."""
+    host = raw.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+    if not host or "/" in host or " " in host:
+        raise ValueError(f"PUBLIC_HOSTNAME must be a bare hostname, got {raw!r}")
+    return host
+
+
+@dataclass(frozen=True)
+class Config:
+    soniox_api_key: str
+    gemini_api_key: str
+    public_hostname: str = "localhost"
+    # The agent
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    greeting: str = "Hi! You're through to the Vobiz voice agent, powered by Soniox. How can I help?"
+    goodbye: str = "Thanks for calling. Goodbye!"
+    reprompt: str = "Are you still there?"
+    language: str = "en"  # Soniox language code: hearing hint, voice language and reply language
+    # Soniox hears the caller and decides when they have finished.
+    soniox_region: str = "us"  # us | eu | jp | in; eu, jp and in need region access from Soniox
+    stt_model: str = "stt-rt-v6"
+    max_endpoint_delay_ms: int = 1000  # longest wait after speech before the turn ends (500-3000)
+    # Gemini writes the reply.
+    llm_model: str = "gemini-3.5-flash"
+    llm_fallback_model: str = "gemini-3.5-flash-lite"  # asked when the main model fails or stalls
+    llm_thinking: str = "minimal"  # reasoning effort; keep it minimal for voice
+    max_reply_tokens: int = 200
+    # Soniox speaks the reply.
+    tts_model: str = "tts-rt-v2"
+    voice: str = "Priya"
+    # Call behaviour
+    barge_in_ms: int = 300  # caller speech that stops the agent mid-reply; a cough is shorter
+    no_input_s: float = 8.0  # silence after the agent speaks before it checks in, then closes
+    max_call_s: int = 900  # a call this long is closed politely
+    # Transport and security
+    stream_secret: str = ""
+    vobiz_auth_token: str = ""  # when set, Vobiz webhook signatures are verified
+    clear_ack_timeout_s: float = 0.5
+    max_calls: int = 20
+    log_transcripts: bool = True  # caller and agent words in the log; turn off in production
+    bind_host: str = "127.0.0.1"
+    http_port: int = 5050
+
+    @property
+    def language_name(self) -> str:
+        return LANGUAGE_NAMES.get(self.language, self.language)
+
+    @property
+    def stt_url(self) -> str:
+        return f"wss://stt-rt{SONIOX_REGIONS[self.soniox_region]}.soniox.com/transcribe-websocket"
+
+    @property
+    def tts_url(self) -> str:
+        return f"wss://tts-rt{SONIOX_REGIONS[self.soniox_region]}.soniox.com/tts-websocket"
+
+
+def load() -> Config:
+    def get(name: str, default: str = "") -> str:
+        return (os.getenv(name) or default).strip()
+
+    def num(name: str, default, kind=int):
+        raw = get(name, str(default))
+        try:
+            return kind(raw)
+        except ValueError:
+            raise SystemExit(f"{name} must be a number, got {raw!r}.") from None
+
+    missing = [n for n in ("SONIOX_API_KEY", "GEMINI_API_KEY", "PUBLIC_HOSTNAME") if not get(n)]
+    if missing:
+        raise SystemExit(f"Set {', '.join(missing)} in .env (see .env.example).")
+    try:
+        host = normalise_host(get("PUBLIC_HOSTNAME"))
+    except ValueError as e:
+        raise SystemExit(str(e))
+    secret = get("STREAM_SECRET")
+    if secret and not (secret.isascii() and secret.isalnum()):
+        raise SystemExit("STREAM_SECRET must be ASCII letters and digits (it is a URL path segment).")
+    d = Config("", "")
+    # AGENT_LANGUAGE, not LANGUAGE: Linux desktops set LANGUAGE (e.g. en_US:en) for gettext.
+    language = get("AGENT_LANGUAGE", d.language).lower()
+    if not re.fullmatch(r"[a-z]{2,3}", language):
+        raise SystemExit(f"AGENT_LANGUAGE must be a language code such as en or hi, got {language!r}.")
+    region = get("SONIOX_REGION", d.soniox_region).lower()
+    if region not in SONIOX_REGIONS:
+        raise SystemExit(f"SONIOX_REGION must be one of {', '.join(SONIOX_REGIONS)}, got {region!r}.")
+    delay = num("MAX_ENDPOINT_DELAY_MS", d.max_endpoint_delay_ms)
+    if not 500 <= delay <= 3000:
+        raise SystemExit("MAX_ENDPOINT_DELAY_MS must be between 500 and 3000.")
+    return Config(
+        soniox_api_key=get("SONIOX_API_KEY"),
+        gemini_api_key=get("GEMINI_API_KEY"),
+        public_hostname=host,
+        system_prompt=get("SYSTEM_PROMPT", d.system_prompt),
+        greeting=get("GREETING", d.greeting),
+        goodbye=get("GOODBYE", d.goodbye),
+        reprompt=get("REPROMPT", d.reprompt),
+        language=language,
+        soniox_region=region,
+        stt_model=get("SONIOX_STT_MODEL", d.stt_model),
+        max_endpoint_delay_ms=delay,
+        llm_model=get("LLM_MODEL", d.llm_model),
+        llm_fallback_model=get("LLM_FALLBACK_MODEL", d.llm_fallback_model),
+        llm_thinking=get("LLM_THINKING", d.llm_thinking).lower(),
+        max_reply_tokens=num("MAX_REPLY_TOKENS", d.max_reply_tokens),
+        tts_model=get("SONIOX_TTS_MODEL", d.tts_model),
+        voice=get("SONIOX_VOICE", d.voice),
+        barge_in_ms=num("BARGE_IN_MS", d.barge_in_ms),
+        no_input_s=num("NO_INPUT_S", d.no_input_s, float),
+        max_call_s=num("MAX_CALL_S", d.max_call_s),
+        stream_secret=secret,
+        vobiz_auth_token=get("VOBIZ_AUTH_TOKEN"),
+        clear_ack_timeout_s=num("CLEAR_ACK_TIMEOUT_S", d.clear_ack_timeout_s, float),
+        max_calls=num("MAX_CALLS", d.max_calls),
+        log_transcripts=get("LOG_TRANSCRIPTS", "true").lower() not in ("false", "0", "no", "off"),
+        bind_host=get("BIND_HOST", d.bind_host),
+        http_port=num("PORT" if get("PORT") else "HTTP_PORT", d.http_port),
+    )

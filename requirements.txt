@@ -1,0 +1,6 @@
+fastapi>=0.165
+uvicorn[standard]>=0.54
+websockets>=17.4
+python-dotenv>=1.2.4
+google-genai>=3.6.1
+requests>=2.34
