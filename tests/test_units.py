@@ -125,7 +125,9 @@ def test_thinking_is_off_for_flash_and_minimal_for_lite():
     from llm import LLM
     llm = LLM(Config("k", "g"))  # thinking "off" by default
     assert llm.thinking_for("gemini-3.5-flash").thinking_budget == 0
+    assert llm.thinking_for("gemini-3.6-flash").thinking_budget == 0  # the default fallback model
     assert llm.thinking_for("gemini-3.5-flash-lite").thinking_level.value.lower() == "minimal"
+    assert Config("k", "g").llm_fallback_model == "gemini-3.6-flash"
     assert LLM(Config("k", "g", llm_thinking="low")).thinking_for("gemini-3.5-flash").thinking_level.value.lower() == "low"
 
 
