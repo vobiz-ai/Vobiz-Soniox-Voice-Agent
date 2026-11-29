@@ -347,8 +347,9 @@ the line's noise floor, threshold and peak level, for tuning `BARGE_IN_MS`.
 | Startup exits naming a variable | Set it in `.env` |
 | Agent gives the wrong time or date | Set `TIMEZONE`, for example `Asia/Kolkata` (containers run on UTC) |
 | Agent is silent; log shows `Soniox STT error 401` | Check `SONIOX_API_KEY`; a key from a regional project needs the matching `SONIOX_REGION` |
+| Agent is silent; log shows Soniox `402 organization_balance_exhausted` | The Soniox organization has no credit; add funds or turn on autopay in the Soniox console |
 | Log shows Soniox errors about limits or concurrency | Soniox's concurrency limits are reached; raise them in the Soniox console or lower `MAX_CALLS` |
-| Log shows `asking gemini-3.6-flash` often | The main Gemini model is overloaded or rate-limited (429 on free keys); use a paid key or another `LLM_MODEL` |
+| Log shows `asking gemini-3.1-flash-lite` often | The main Gemini model is overloaded or rate-limited (429 on free keys); use a paid key or another `LLM_MODEL` |
 | Agent cuts the caller off | Raise `MAX_ENDPOINT_DELAY_MS` |
 | Noise interrupts the agent | Raise `BARGE_IN_MS` |
 | Caller cannot interrupt | Lower `BARGE_IN_MS`; check the end-of-call level log |
