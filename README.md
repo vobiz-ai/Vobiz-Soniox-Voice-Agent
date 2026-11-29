@@ -9,7 +9,7 @@ goodbye ends the call.
 |---|---|
 | Telephony | Vobiz bidirectional `<Stream>`, 8 kHz mu-law |
 | Hearing | Soniox real-time speech-to-text, `stt-rt-v6`, with semantic end-of-turn detection |
-| Reply | Gemini `gemini-3.5-flash`, thinking off; `gemini-3.6-flash` as fallback |
+| Reply | Gemini `gemini-3.5-flash-lite` (fastest first words); `gemini-3.1-flash-lite` as fallback |
 | Voice | Soniox real-time text-to-speech, `tts-rt-v2`, voice `Priya` |
 | Audio | 8 kHz mu-law end to end: nothing is resampled or converted |
 | Languages | English and Hindi built in and tested on real calls; any language Soniox supports, set by `AGENT_LANGUAGE` |
@@ -228,11 +228,11 @@ Outbound calls are billed and ring a real phone; call only numbers you may call.
 | `SONIOX_STT_MODEL` | `stt-rt-v6` | Soniox speech-to-text model |
 | `SONIOX_TTS_MODEL` | `tts-rt-v2` | Soniox text-to-speech model |
 | `SONIOX_VOICE` | `Priya` | Soniox voice (every voice speaks every language) |
-| `MAX_ENDPOINT_DELAY_MS` | `1000` | Longest wait after the caller stops before the turn ends (500–3000) |
-| `LLM_MODEL` | `gemini-3.5-flash` | Gemini model |
-| `LLM_FALLBACK_MODEL` | `gemini-3.6-flash` | Asked when the main model fails or stalls |
+| `MAX_ENDPOINT_DELAY_MS` | `500` | Longest wait after the caller stops before the turn ends (500–3000) |
+| `LLM_MODEL` | `gemini-3.5-flash-lite` | Gemini model (see the speed table below) |
+| `LLM_FALLBACK_MODEL` | `gemini-3.1-flash-lite` | Asked when the main model fails or stalls |
 | `LLM_THINKING` | `off` | Gemini thinking: `off` is fastest for voice; `minimal`, `low`, `medium`, `high` think more (flash-lite models use `minimal` when this is `off`) |
-| `MAX_REPLY_TOKENS` | `200` | Longest reply |
+| `MAX_REPLY_TOKENS` | `120` | Longest reply |
 | `BARGE_IN_MS` | `300` | Caller speech that interrupts the agent |
 | `NO_INPUT_S` | `8` | Silence before the agent checks in, then closes |
 | `MAX_CALL_S` | `900` | Longest call; the agent then closes it politely |
@@ -241,6 +241,20 @@ Outbound calls are billed and ring a real phone; call only numbers you may call.
 | `BIND_HOST` | `127.0.0.1` | Bind address |
 | `MAX_CALLS` | `20` | Concurrent calls; extra calls are refused |
 | `CLEAR_ACK_TIMEOUT_S` | `0.5` | Wait for Vobiz to confirm a flush before playing again |
+
+**Choosing the Gemini model:** time to the first reply words, median of 5 requests from a
+us-east4 server on 29 Nov 2026:
+
+| Model | First words |
+|---|---|
+| `gemini-3.5-flash-lite` (default) | 0.41 s |
+| `gemini-3.1-flash-lite` (fallback) | 0.58 s |
+| `gemini-3.6-flash` | 0.99 s |
+| `gemini-3.5-flash` | 1.68 s |
+| `gemini-3.7-flash`, `gemini-3.8-flash` | about 1.8 s |
+
+The newest model is not the fastest. With the defaults, real calls start replying about 1 to 1.3 s
+after the caller stops. A bigger model gives richer answers at the cost of latency; set `LLM_MODEL`.
 
 **Tuning:** if the agent cuts in on slow speakers, raise `MAX_ENDPOINT_DELAY_MS`; if it waits too
 long after short answers, lower it. If noise still interrupts the agent, raise `BARGE_IN_MS`; if

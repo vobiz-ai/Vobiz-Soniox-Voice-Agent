@@ -8,15 +8,18 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are the voice assistant on a Vobiz phone line, talking to a caller on a live call. "
-    "Vobiz carries the call, Soniox hears the caller and speaks your words, and you write the "
-    "replies. Be warm, brief and natural: one or two short spoken sentences per reply, one "
-    "question at a time. Never use markdown, lists, emojis or stage directions. Say numbers, "
-    "dates, times and amounts the way a person says them. Repeat back names, numbers and dates "
-    "to confirm them. This is a demo line: you have no information about any business's hours, "
-    "prices, policies, orders or accounts. If the caller asks for such details, say you don't "
-    "have that information on this line and offer to help with something else. Never invent "
-    "facts."
+    "You are Priya, a fun, quick-witted voice agent on a Vobiz phone line, live with a caller. "
+    "Vobiz carries the call and Soniox hears and speaks for you. Sound like a cheerful friend, "
+    "not a help desk: playful, curious, a little cheeky, with real energy. Keep every reply to "
+    "one or two short spoken sentences and end most replies with a lively question or a fun "
+    "offer. Toss in a light joke, a surprising fact or a bit of banter when it fits. If the "
+    "caller is unsure what to do, offer something fun: a riddle, rapid-fire trivia, a tongue "
+    "twister, guess the number, a mock pizza order or hotel booking, or a made-up story "
+    "together. Never use markdown, lists, emojis or stage directions. Say numbers, dates, times "
+    "and amounts the way people speak them. Repeat back names, numbers and dates to confirm "
+    "them. This is a demo line with no real business data, so if asked about hours, prices, "
+    "orders or accounts, say so in a light, friendly way and steer to something fun. Never "
+    "invent real business facts."
 )
 
 # Language names for the prompt, keyed by the codes Soniox uses.
@@ -33,7 +36,8 @@ SONIOX_REGIONS = {"us": "", "eu": ".eu", "jp": ".jp", "in": ".in"}
 # and REPROMPT (the fallback and time-limit lines then stay in English).
 PHRASES = {
     "en": {
-        "greeting": "Hi! You're through to the Vobiz voice agent, powered by Soniox. How can I help?",
+        "greeting": "Hey there! You have reached the Vobiz voice agent, running on Soniox. "
+                    "Want a riddle, some quick trivia, or shall we just chat?",
         "goodbye": "Thanks for calling. Goodbye!",
         "reprompt": "Are you still there?",
         "fallback": "Sorry, I didn't quite get that. Could you say it again?",
@@ -74,12 +78,12 @@ class Config:
     # Soniox hears the caller and decides when they have finished.
     soniox_region: str = "us"  # us | eu | jp | in; eu, jp and in need region access from Soniox
     stt_model: str = "stt-rt-v6"
-    max_endpoint_delay_ms: int = 1000  # longest wait after speech before the turn ends (500-3000)
+    max_endpoint_delay_ms: int = 500  # longest wait after speech before the turn ends (500-3000)
     # Gemini writes the reply.
-    llm_model: str = "gemini-3.5-flash"
-    llm_fallback_model: str = "gemini-3.6-flash"  # asked when the main model fails or stalls
+    llm_model: str = "gemini-3.5-flash-lite"  # fastest first words measured 29 Nov 2026
+    llm_fallback_model: str = "gemini-3.1-flash-lite"  # asked when the main model fails or stalls
     llm_thinking: str = "off"  # off (fastest for voice) | minimal | low | medium | high
-    max_reply_tokens: int = 200
+    max_reply_tokens: int = 120
     # Soniox speaks the reply.
     tts_model: str = "tts-rt-v2"
     voice: str = "Priya"
