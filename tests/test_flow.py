@@ -265,7 +265,7 @@ def test_a_failed_reply_is_never_dead_air():
         media(ws, QUIET, 2)
         assert recv_until(ws, "checkpoint")[-1]["name"] == "turn-3"
 
-    assert llm.models == ["gemini-3.5-flash", "gemini-3.6-flash"]  # then the fallback model
+    assert llm.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]  # then the fallback model
     assert tts.texts[1] == [PHRASES["en"]["fallback"] + " "]
 
 
@@ -281,7 +281,7 @@ def test_a_reply_that_stops_before_it_is_heard_becomes_a_request_to_repeat(monke
 
     assert tts.texts[1] == [" The capital of"]  # sent, then cancelled before any of it played
     assert tts.texts[2] == [PHRASES["en"]["fallback"] + " "]
-    assert llm.models == ["gemini-3.5-flash"]  # a reply that has started is not asked again
+    assert llm.models == ["gemini-3.5-flash-lite"]  # a reply that has started is not asked again
 
 
 def test_a_reply_that_stops_after_its_first_words_ends_with_what_was_heard(monkeypatch):
@@ -302,7 +302,7 @@ def test_a_reply_that_stops_after_its_first_words_ends_with_what_was_heard(monke
 
     assert tts.texts[1] == [" The capital of China is "]
     assert tts.texts[2] == [" You're welcome."]  # no "could you say that again?" in between
-    assert llm.models == ["gemini-3.5-flash", "gemini-3.5-flash"]
+    assert llm.models == ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
     assert llm.context == [1, 3]  # the part the caller heard stays in the history
 
 
